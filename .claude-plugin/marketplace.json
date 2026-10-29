@@ -1,0 +1,12 @@
+{
+  "name": "otterdays-token-save",
+  "description": "token-save: lean, verified AGENTS.md for coding agents",
+  "owner": { "name": "Otterdays" },
+  "plugins": [
+    {
+      "name": "token-save",
+      "source": "./",
+      "description": "Generate, audit, and goal-ify AGENTS.md to cut agent token waste."
+    }
+  ]
+}

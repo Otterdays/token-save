@@ -1,0 +1,9 @@
+{
+  "name": "token-save",
+  "version": "0.1.0",
+  "description": "Generate a lean, verified AGENTS.md that cuts agent token waste and tells agents how to prove work is done.",
+  "author": { "name": "Otterdays" },
+  "repository": "https://github.com/Otterdays/token-save",
+  "license": "MIT",
+  "keywords": ["agents-md", "claude-md", "tokens", "context", "skills"]
+}
