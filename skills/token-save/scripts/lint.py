@@ -2,9 +2,11 @@
 """Lint agent instruction files (AGENTS.md, CLAUDE.md, ...) for token cost and misdirection.
 
 Every line in these files is re-sent on every agent turn, so waste compounds.
-Checks: size budget, secrets, stale paths, missing verify section, volatile
-content, long code blocks, absolute user paths, placeholders, duplicates,
-filler. Stdlib only. Exit 1 on errors (or warnings with --strict).
+Checks: size budget, secrets, stale paths, missing verify section, Claude Code
+wiring (CLAUDE.md that hides AGENTS.md, nested AGENTS.md that never loads),
+directory trees, volatile content, long code blocks, absolute user paths,
+placeholders, duplicates, filler, generic advice, shouting. Stdlib only.
+Exit 1 on errors (or warnings with --strict).
 
 Usage: lint.py [FILE ...] [--root DIR] [--budget 1500] [--max 3000] [--strict] [--json]
 """
@@ -39,6 +41,18 @@ VERIFY_HEADING = re.compile(r"(?im)^#{1,4}\s*.*\b(done|verif\w*|check\w*|test\w*
 INLINE_CODE = re.compile(r"`([^`\n]+)`")
 PATHLIKE = re.compile(r"^\.{0,2}/?[\w@.-]+(?:/[\w@.-]*)+$|^[\w-]+\.(?:md|json|ya?ml|toml|py|ts|js|rs|go|sh|ps1|txt|cfg|ini|lock)$")
 FENCE_MAX = 12
+TREE = re.compile(r"[├└]──|\|--\s")
+TREE_MIN = 3
+# Advice a model follows anyway: each line costs tokens and adds a requirement without adding a fact.
+GENERIC = re.compile(
+    r"(?i)\b(clean code|best practices|be careful|high[- ]quality|readable code|well[- ]documented|"
+    r"meaningful (?:variable |function )?names|solid principles|keep it simple|production[- ]ready|"
+    r"think step[- ]by[- ]step|you are an? (?:expert|senior|world[- ]class))\b")
+SHOUT = re.compile(r"\b(IMPORTANT|CRITICAL|MUST|NEVER|ALWAYS|MANDATORY)\b")
+IMPORT = re.compile(r"(?<![\w`@/.])@([\w./~-]+)")
+CLAUDE_FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+# An AGENTS.md under one of these is a sample or fixture, not a live instruction file.
+NOT_LIVE = {"templates", "template", "fixtures", "testdata", "examples", "tests", "test"}
 
 
 def est_tokens(text):
@@ -97,6 +111,44 @@ def looks_like_path(tok):
     return bool(PATHLIKE.match(tok))
 
 
+def imports_file(src, target):
+    """True if src is a symlink to target or has an @import (outside code fences) resolving to it."""
+    try:
+        if src.resolve() == target.resolve():
+            return True
+        lines = src.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for _, line, in_fence in strip_fences(lines):
+        if in_fence:
+            continue
+        for ref in IMPORT.findall(INLINE_CODE.sub("", line)):
+            if (src.parent / ref.rstrip(".,:;")).resolve() == target.resolve():
+                return True
+    return False
+
+
+def wiring_findings(path, root):
+    """Claude Code reads AGENTS.md natively only when no CLAUDE.md, .claude/CLAUDE.md, or
+    CLAUDE.local.md sits in the working directory or above. Once one exists, every AGENTS.md
+    (root or nested) reaches Claude only through an @import or symlink."""
+    claude = [root / f for f in CLAUDE_FILES if (root / f).is_file()]
+    if not claude:
+        return []
+    out = []
+    if not any(imports_file(c, path) for c in claude):
+        names = ", ".join(c.relative_to(root).as_posix() for c in claude)
+        out.append(("warn", f"{names} exists without an `@AGENTS.md` import: Claude Code reads it instead of this file"))
+    for rel in sorted(repo_index(root)):
+        if not rel.endswith("/AGENTS.md") or NOT_LIVE & set(rel.split("/")):
+            continue
+        nested = root / rel
+        if not imports_file(nested.parent / "CLAUDE.md", nested):
+            out.append(("warn", f"{rel} never loads in Claude Code (a root CLAUDE.md turns off native "
+                                f"AGENTS.md reads); add {rel[:-9]}CLAUDE.md containing `@AGENTS.md`"))
+    return out
+
+
 def lint_file(path, root, budget, hard_max):
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
@@ -116,8 +168,12 @@ def lint_file(path, root, budget, hard_max):
     is_root_instructions = path.name in ("AGENTS.md",) and path.parent.resolve() == root.resolve()
     if is_root_instructions and not VERIFY_HEADING.search(text):
         add("warn", 0, "no Done/Verify/Test section: agents can't prove work is done")
+    if is_root_instructions:
+        for level, msg in wiring_findings(path, root):
+            add(level, 0, msg)
 
     fence_start, filler_hits, seen = None, 0, {}
+    tree_lines, tree_start, shouts = 0, 0, 0
     for i, line, in_fence in strip_fences(lines):
         if line.lstrip().startswith(("```", "~~~")):
             if fence_start is None:
@@ -133,8 +189,15 @@ def lint_file(path, root, budget, hard_max):
                 break
         if ABS_USER_PATH.search(line):
             add("warn", i, "absolute user path: leaks local info, breaks for other devs")
+        if TREE.search(line):
+            tree_lines += 1
+            tree_start = tree_start or i
         if in_fence:
             continue
+        shouts += len(SHOUT.findall(INLINE_CODE.sub("", line)))
+        generic = GENERIC.search(INLINE_CODE.sub("", line))
+        if generic:
+            add("info", i, f"generic advice '{generic.group(0)}': models do this unprompted; keep repo-specific facts only")
         if PLACEHOLDER.search(line):
             add("warn", i, f"unfilled placeholder: {PLACEHOLDER.search(line).group(0)}")
         if VOLATILE.search(line):
@@ -156,6 +219,11 @@ def lint_file(path, root, budget, hard_max):
                 add("warn", i, f"duplicate of line {seen[key]}")
             else:
                 seen[key] = i
+    if tree_lines >= TREE_MIN:
+        add("warn", tree_start, f"directory tree ({tree_lines} lines): agents list directories themselves and overviews "
+                                "don't speed them up; keep only areas whose purpose the name hides")
+    if shouts >= 3:
+        add("info", 0, f"{shouts} all-caps emphasis words (IMPORTANT/MUST/NEVER...): current models over-apply shouted rules; state them plainly")
     if filler_hits >= 3:
         add("info", 0, f"{filler_hits} filler phrases (please/make sure to/note that...); state rules directly")
     return {"file": path.as_posix(), "tokens": tokens, "lines": len(lines)}, findings, text

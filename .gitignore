@@ -4,3 +4,9 @@ __pycache__/
 .pytest_cache/
 *.bak
 .DS_Store
+
+# Local credentials and environment settings; keep shareable examples trackable.
+.env
+.env.*
+!.env.example
+!.env.sample

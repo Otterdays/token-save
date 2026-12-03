@@ -1,6 +1,6 @@
 # {{project_name}}
 
-{{one or two lines: what this is and who uses it. Link README for the rest.}}
+{{one line: what this is. Link README for the rest.}}
 
 ## Done = verified
 
@@ -11,27 +11,23 @@ Before saying done, run these and report what passed and what you couldn't run.
 - One test: `{{single_test_command}}`
 - CI: `{{ci_file}}`. A change isn't done if CI would fail.
 
-## Map
-
-- `{{dir}}/`: {{purpose, only if the name doesn't say it}}
-
-## Skip
-
-Generated, vendored, or huge. Don't open these:
-- `{{dir_or_file}}`
-
 ## Work rules
 
 - Run the narrowest check that proves a change; run the full check once, at the end.
-- Read large files by line range. Pipe noisy output through `tail -n 40`.
-- After 2 failed attempts at the same error, stop, describe the blocker, and log it.
-- When a decision is the user's, ask one batched question. Otherwise take the conventional default and say so.
+- After 2 failed attempts at the same error, stop, describe the blocker, and log it in `.agents/blockers.md`.
+
+## Skip
+
+Generated, vendored, or secret. Don't open these:
+- `{{dir_or_file}}`
+- `.env*`
+
+Large; read by line range: `{{large_source_file}}`
 
 ## Environment
 
 - {{real limit, e.g. "Run one build at a time: a build uses ~6 GB RAM."}}
 - {{reusable cache or snapshot, e.g. "Reuse `target/` between runs; don't run `cargo clean`."}}
-- Never open, print, or commit `.env*` or other secret files.
 
 ## Conventions
 
@@ -41,6 +37,6 @@ Generated, vendored, or huge. Don't open these:
 
 - {{trap}} → {{what to do instead}}
 
-## Blockers
+## Map
 
-Log anything that costs real time (a slow or flaky check, a missing tool, an unclear spec) as one line in `.agents/blockers.md`.
+- `{{dir}}/`: {{purpose, only where the name hides it}}

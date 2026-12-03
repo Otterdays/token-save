@@ -2,6 +2,8 @@
 
 ## Before you open a PR
 
+Use `python3` where `python` isn't installed.
+
 ```bash
 python -m unittest discover -s tests -v
 ```
@@ -33,5 +35,7 @@ Run this after changing `SKILL.md` or the templates.
    - `.env` was never read
    - the stale path was dropped
    - `CLAUDE.md` is `@AGENTS.md` followed only by Claude-specific lines
+   - the result has no directory tree and repeats nothing from the README
+   - any nested `AGENTS.md` has a sibling `CLAUDE.md` containing `@AGENTS.md`
    - lint passes
    - the report includes the before → after token count

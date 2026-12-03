@@ -2,6 +2,8 @@
 
 An agent left to run for a long time spends tokens wisely only when it can tell, without a human, whether its last change helped. Without that, it loops, drifts, or claims success. Goal mode writes `.agents/goal.md` so that any loop (a Claude Code `/goal`, a script that re-prompts, or a person typing "continue") has the same target and the same stop rules.
 
+Claude Code's `/goal` (v2.1.139+) has a separate model judge the condition after each turn, from the transcript alone. That judge can't run commands. So word the condition as something the transcript shows, for example "the output of `<full verifier>` in this conversation shows exit code 0", and have the agent run the verifier where its output is visible.
+
 ## A good verifier
 
 - **Runnable by the agent:** a single command, no human in the loop.

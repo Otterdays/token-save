@@ -175,6 +175,51 @@ class LintTests(unittest.TestCase):
         _, out = run_lint(str(a), str(c), "--root", str(self.root))
         self.assertTrue(any("same line in" in f["msg"] for f in out["findings"]))
 
+    def test_claude_md_without_import_hides_agents_md(self):
+        write(self.root, "CLAUDE.md", "# notes\n\nSee AGENTS.md for the rules of this repo.\n")
+        _, findings = self.levels(GOOD_AGENTS)
+        self.assertTrue(any("without an `@AGENTS.md` import" in m for _, m in findings))
+        write(self.root, "CLAUDE.md", "@AGENTS.md\n")
+        code, findings = self.levels(GOOD_AGENTS)
+        self.assertEqual((code, findings), (0, []))
+
+    def test_import_inside_code_does_not_count(self):
+        write(self.root, "CLAUDE.md", "Use `@AGENTS.md` like this:\n```\n@AGENTS.md\n```\n")
+        _, findings = self.levels(GOOD_AGENTS)
+        self.assertTrue(any("without an `@AGENTS.md` import" in m for _, m in findings))
+
+    def test_dot_claude_import_and_no_claude_file_are_fine(self):
+        self.assertEqual(self.levels(GOOD_AGENTS)[1], [])
+        write(self.root, "pkg/AGENTS.md", "# pkg\n")
+        self.assertEqual(self.levels(GOOD_AGENTS)[1], [], "no CLAUDE.md: native read covers nested files")
+        write(self.root, ".claude/CLAUDE.md", "Shared rules: @../AGENTS.md\n")
+        _, findings = self.levels(GOOD_AGENTS)
+        self.assertFalse(any("without an" in m for _, m in findings))
+
+    def test_nested_agents_md_needs_sibling_import(self):
+        write(self.root, "CLAUDE.md", "@AGENTS.md\n")
+        write(self.root, "pkg/api/AGENTS.md", "# api\n")
+        write(self.root, "node_modules/dep/AGENTS.md", "# dep\n")
+        write(self.root, "skill/templates/AGENTS.md", "# {{name}}\n")
+        _, findings = self.levels(GOOD_AGENTS)
+        hits = [m for _, m in findings if "never loads" in m]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("add pkg/api/CLAUDE.md", hits[0])
+        write(self.root, "pkg/api/CLAUDE.md", "@AGENTS.md\n")
+        self.assertEqual(self.levels(GOOD_AGENTS)[1], [])
+
+    def test_directory_tree_warns(self):
+        tree = "```\nsrc/\n├── api/\n├── web/\n└── db/\n```\n"
+        _, findings = self.levels(GOOD_AGENTS + tree)
+        self.assertTrue(any(l == "warn" and "directory tree (3 lines)" in m for l, m in findings))
+
+    def test_generic_advice_and_shouting_are_info_only(self):
+        text = GOOD_AGENTS + "- Write clean code.\n- IMPORTANT: you MUST lint. NEVER skip it.\n- Run `MUST_PASS=1 npm test`\n"
+        code, findings = self.levels(text, "--strict")
+        self.assertEqual(code, 0, "info findings never fail a build")
+        self.assertTrue(any(l == "info" and "generic advice 'clean code'" in m for l, m in findings))
+        self.assertTrue(any(l == "info" and m.startswith("3 all-caps") for l, m in findings))
+
     def test_template_is_flagged_until_filled(self):
         tmpl = (SCRIPTS.parent / "templates" / "AGENTS.md").read_text(encoding="utf-8")
         _, findings = self.levels(tmpl)

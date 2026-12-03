@@ -13,7 +13,7 @@ Before saying done, run these and report what passed and what you couldn't run.
 
 ## Map
 
-- `skills/token-save/SKILL.md`: the procedure. It's re-sent every turn while the skill is active, so keep it short and put explanations in `references/`.
+- `skills/token-save/SKILL.md`: the procedure. It stays in context once invoked, and its `description` is in every session's context even when unused, so keep both short and put explanations in `references/`.
 - `skills/token-save/templates/`: copied into users' repos. Every line costs users tokens on every turn.
 - `skills/token-save/scripts/`: `scan.py` and `lint.py`. Stdlib only, Python 3.9+, read-only.
 - `.claude-plugin/`: plugin and marketplace manifests. The entry name must match the `name` in `plugin.json`.
@@ -27,7 +27,7 @@ Before saying done, run these and report what passed and what you couldn't run.
 
 ## Gotchas
 
-- Windows has `python`, not always `python3`. Docs and scripts must work with either.
+- Windows has `python`, not always `python3`; some Linux installs have only `python3`. Docs and scripts must work with either, and so do the commands above.
 - The scripts must never read `.env*`. A test enforces this for `scan.py`.
 - The template is meant to fail lint (it has placeholders). Don't "fix" that; `test_template_is_flagged_until_filled` depends on it.
 

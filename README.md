@@ -1,24 +1,29 @@
 # token-save
 
-A Claude Code skill, run as `/token-save`, that writes a **lean, verified `AGENTS.md`** for your repo. The file tells coding agents three things up front: how to prove their work is done, where things are, and what never to open. Agents waste fewer tokens finding those out and spend less time heading in the wrong direction.
+**A Claude Code skill for writing and auditing compact, verified `AGENTS.md` files.** It helps coding agents find the project-specific checks, constraints, and pitfalls they need, while keeping routine instructions out of every turn.
 
-`AGENTS.md` is read by Claude Code, Codex, Cursor, Copilot, Gemini CLI, and others, so a single file serves every tool.
+`AGENTS.md` is a shared instruction-file format used by Claude Code, Codex, Cursor, Copilot, Gemini CLI, and other coding agents. token-save creates one file that can guide several tools.
 
 ## What it does
 
-| Command | Result |
-|---|---|
-| `/token-save` or `/token-save init` | Scans the repo, **runs** the check commands to confirm they work, merges any existing agent instruction files, and writes `AGENTS.md`, `CLAUDE.md` (containing `@AGENTS.md`), and `.agents/blockers.md`. Then lints the result. |
-| `/token-save audit` | Lints the existing instruction files and ranks problems by tokens wasted per turn: stale paths, secrets, duplication, filler, volatile facts. Proposes a trimmed version and applies it only if you approve. |
-| `/token-save goal "make X 2x faster"` | Writes `.agents/goal.md` for long-running agent loops: a verifier the agent can run itself, the baseline, the target, and stop conditions. |
+- **Initialize** (`/token-save` or `/token-save init`): inspect a repository, run candidate checks, combine useful existing guidance, then write `AGENTS.md`, Claude Code wiring in `CLAUDE.md`, and a blocker log. Finally, lint the result.
+- **Audit** (`/token-save audit`): find risky or wasteful instructions such as broken commands, stale paths, secret references, duplicated guidance, and content Claude Code will not load. It proposes edits for approval.
+- **Set a goal** (`/token-save goal "make X 2x faster"`): create `.agents/goal.md` with a measurable target, baseline, verifier, and stop conditions for a longer task.
 
-It never commits, pushes, deletes files, or reads `.env*` files.
+The goal is a small file with only repo-specific information that prevents wasted work: checks that prove completion, files to avoid, and known traps. The skill verifies commands before recording them and reports the estimated token count before and after. It does not commit, push, delete project files, or read `.env*` files.
 
-## Install
+The benefit of generated instruction files is not established. A controlled study found that generated files did not improve task success and increased cost in its Python tasks; token-save is designed to keep the file minimal and does not claim benchmark-proven savings. See [the evidence and limits](#evidence-and-design) below.
 
-You need Claude Code **v2.1.69 or later** for `${CLAUDE_SKILL_DIR}`, and Python 3.9+ for the helper scripts. The skill still works without Python, just more slowly.
+## Install and use
 
-**Personal skill** (the command is `/token-save`):
+### Requirements
+
+- Claude Code **v2.1.69+** for `${CLAUDE_SKILL_DIR}`.
+- Python **3.9+** for the helper scripts. Without Python, the skill can follow its manual procedure, but more slowly.
+
+### Choose an install method
+
+**Personal skill** — installs `/token-save` for your user.
 
 ```bash
 git clone https://github.com/Otterdays/token-save && sh token-save/scripts/install.sh
@@ -28,73 +33,69 @@ git clone https://github.com/Otterdays/token-save && sh token-save/scripts/insta
 git clone https://github.com/Otterdays/token-save; ./token-save/scripts/install.ps1
 ```
 
-**Plugin** (the command is `/token-save:token-save`; plugins always prefix their skills with the plugin name):
+**Claude Code plugin** — installs `/token-save:token-save` (plugin commands include the plugin name).
 
 ```bash
 claude plugin marketplace add Otterdays/token-save
-```
-
-```bash
 claude plugin install token-save@otterdays-token-save
 ```
 
-**Per project**: copy `skills/token-save/` into `<repo>/.claude/skills/token-save/` and commit it. Everyone working in that repo then gets `/token-save`.
+**Per-project skill** — copy `skills/token-save/` to `<repo>/.claude/skills/token-save/` and commit it. Contributors to that repository can then run `/token-save`.
 
-## Why these choices
+### Run a command
 
-**Verification comes first.** An agent that can run a pass/fail check stops guessing, retrying, and asking. The skill runs every command it writes down, including the single-test form, before it records it. During testing, two plausible-looking commands turned out to be broken. An unverified command in `AGENTS.md` is worse than none, because the agent trusts it.
+Start a new Claude Code session after installing, then choose a command:
 
-**Every line has to pay its way.** The file is sent on every turn. A line stays only if leaving it out would cost more, either in tool calls spent rediscovering the fact or in a costly mistake. The budget is about 1,500 tokens, with a hard limit of 200 lines (the Claude Code docs say adherence drops above that).
+| Command | Use it to |
+|---|---|
+| `/token-save` | Create or refresh project guidance. |
+| `/token-save audit` | Review existing `AGENTS.md` and `CLAUDE.md` files and get proposed improvements. |
+| `/token-save goal "make X 2x faster"` | Set up a verifiable goal for a long-running task. |
 
-**The goal is fewer wasted tokens, not a smaller file.** On a tiny repo the generated file can cost *more* per turn than a vague one-liner did. The savings come from fewer wasted calls, retries, and wrong turns. The skill reports the before → after token count either way.
+## Evidence and design
 
-**It works with Claude Code's loading rules.** Claude Code reads `AGENTS.md` natively only from v2.1.277, and only when there's no `CLAUDE.md`. A personal `CLAUDE.local.md` also turns the native read off. A one-line `CLAUDE.md` containing `@AGENTS.md` works on every version and never loads the file twice.
+The controlled study [“Evaluating AGENTS.md”](https://arxiv.org/abs/2602.11988) examined 438 Python tasks across Claude Code, Codex, and Qwen Code. It found generated context files did not raise task success and increased cost by about 20%; codebase overviews did not help agents find relevant files sooner. The study also found that agents follow instructions, developer-written files did better than generated ones, and generated files helped when other project documentation was removed.
 
-**Detail loads only where it's needed.** Package-specific notes go in nested `AGENTS.md` files, which load only when an agent works in that directory. Long explanations go in linked docs.
+The result is a cautious design:
 
-**Agents report blockers.** `.agents/blockers.md` is a one-line-per-entry log that agents append to whenever something wastes their time. It isn't loaded on every turn, so it costs nothing until a human reads it and fixes the environment.
+- Keep the file minimal; 1,500 tokens and 200 lines are ceilings, not targets. A five-line file is fine.
+- Include checks and project-specific constraints only when they add information beyond the README and other documentation.
+- Put explanations and optional guidance in linked references instead of the always-loaded instruction file.
+- Treat the research as a reason to measure, not as proof that token-save saves tokens. The study covered Python and four agent/model pairings, measured task success rather than safety or wasted retries, and this skill has not been benchmarked against a no-file baseline. [`references/measure.md`](skills/token-save/references/measure.md) describes an A/B method for a user's own repository.
 
-**No volatile facts.** Dates, "currently", and version numbers that drift go stale, and every edit to the file invalidates the prompt cache.
+Claude Code's instruction-file loading rules also shape the output: the skill wires every `AGENTS.md` to a sibling `CLAUDE.md` containing `@AGENTS.md`, including nested files, so Claude Code can load the guidance consistently.
 
-## Source
+## Technical reference
 
-This skill came out of Theo's (t3.gg) video ["How To Give Claude Unlimited Usage"](https://www.youtube.com/watch?v=NBCM_ZoWZo8). The video is **not** about saving tokens. It's about running agents for days on purpose. Its ideas about direction carry over to everyday work, though:
+### Repository contents
 
-1. **Make the task verifiable.** Models are trained on checkable rewards and do best when they can run a pass/fail check themselves, for example by comparing their output against a reference implementation, a benchmark target, or screenshots graded against a reference.
-2. **Give agents the environment they need.** Agents waiting in build queues or short on compute stall, and fixing that sped up progress more than better prompts did.
-3. **Ask agents what is blocking them**, fix it, and repeat. This is a loop, not a one-time setup.
-4. **A misaligned verifier is expensive.** Agents will pour tokens into whatever the check rewards, so the check needs to match what you actually want.
+- `.claude-plugin/` — plugin and marketplace manifests.
+- `docs/` — design rationale and known limits.
+- `scripts/` — personal skill installers for Bash and PowerShell.
+- `skills/token-save/SKILL.md` — the short procedure loaded by Claude Code.
+- `skills/token-save/references/` — longer explanations loaded on demand, including goal, measurement, and writing principles.
+- `skills/token-save/scripts/` — standard-library Python repository scanner and instruction-file linter.
+- `skills/token-save/templates/` — starter files copied into user repositories.
+- `tests/` — Python unit tests for the scripts.
 
-The skill turns (1) into the **Done = verified** section and goal mode, (2) into the **Environment** section, and (3) into the blocker log. The conservation rules (budget, skip list, imports, no volatile content, linting) were added on top. See [docs/DESIGN.md](docs/DESIGN.md) for the full mapping and known limits.
+### Run checks locally
 
-## Repo layout
+Use `python3` if your system does not provide `python`.
 
+```bash
+python -m unittest discover -s tests -v
+python skills/token-save/scripts/lint.py --root . AGENTS.md CLAUDE.md --strict
+claude plugin validate .
 ```
-skills/token-save/
-  SKILL.md                 procedure (kept short: it's re-sent every turn while active)
-  references/principles.md what goes in AGENTS.md and what stays out (loaded on demand)
-  references/goal.md       verifier patterns and stop rules for goal mode
-  templates/               AGENTS.md, GOAL.md, blockers.md
-  scripts/scan.py          read-only repo scan, stdlib only
-  scripts/lint.py          instruction-file linter; exit 1 on errors, usable in CI
-.claude-plugin/            plugin and marketplace manifests
-tests/                     unittest suite for the scripts
-```
 
-## Use the linter in CI
+To use the linter in a project's CI:
 
 ```yaml
 - run: python3 path/to/lint.py --root . AGENTS.md CLAUDE.md --strict
 ```
 
-## Develop
+See [CONTRIBUTING.md](CONTRIBUTING.md) for change rules and the manual end-to-end procedure. The project CI runs the test suite, strict lint, and scanner on Linux, Windows, and macOS with Python 3.9 and 3.13.
 
-```bash
-python -m unittest discover -s tests -v
-```
+## License
 
-```bash
-claude plugin validate .
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). License: MIT.
+MIT. See [LICENSE](LICENSE).
